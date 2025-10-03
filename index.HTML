@@ -1,0 +1,183 @@
+<!DOCTYPE html>
+<html lang="fa">
+<head>
+  <meta charset="UTF-8">
+  <title>Kassel JK Registration</title>
+  <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-database-compat.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/qrious@4.0.2/dist/qrious.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/emailjs-com@3/dist/email.min.js"></script>
+  <script>
+    (function() { emailjs.init("kipvDDFhBGh-tXZoU"); })();
+  </script>
+  <style>
+    body { font-family: Tahoma, Arial; padding: 20px; background: #f9fafb; }
+    input, select, button { margin: 5px 0; padding: 10px; width: 250px; }
+    button { background: #007bff; color: white; border: none; cursor: pointer; }
+    button:hover { background: #0056b3; }
+    #members { margin-top: 15px; padding: 10px; border: 1px solid #ccc; background: #fff; }
+  </style>
+</head>
+<body>
+  <h2 id="title">Kassel JK Registration</h2>
+
+  <!-- Language Selector -->
+  <label for="lang">🌐 Language:</label>
+  <select id="lang">
+    <option value="fa">فارسی</option>
+    <option value="en">English</option>
+    <option value="de">Deutsch</option>
+  </select>
+
+  <form id="regForm">
+    <div>
+      <label id="lblName">نام:</label>
+      <input type="text" id="name" required><br>
+      <label id="lblLastName">تخلص:</label>
+      <input type="text" id="lastname" required><br>
+      <label id="lblPhone">شماره موبایل:</label>
+      <input type="text" id="phone" required><br>
+      <label id="lblEmail">ایمیل:</label>
+      <input type="email" id="email" required><br>
+      <label id="lblDob">تاریخ تولد:</label>
+      <input type="date" id="dob" required><br>
+      <label id="lblAge">سن:</label>
+      <input type="text" id="age" readonly><br>
+    </div>
+
+    <!-- 🔹 Family Members Section (Moved ABOVE QR Code) -->
+    <div id="members">
+      <h3 id="lblFamily">Add Family Members</h3>
+      <div id="memberList"></div>
+      <button type="button" onclick="addMember()">+ Add Member</button>
+    </div>
+
+    <button type="submit" id="btnRegister">ثبت نام</button>
+  </form>
+
+  <!-- QR Code Section -->
+  <h3 id="lblQR">QR Code شما:</h3>
+  <canvas id="qrcode"></canvas>
+
+  <script>
+    // 🔹 Firebase
+    const firebaseConfig = {
+      apiKey: "AIzaSyDb7emeInzx1u8xdvdPDXe4_KLETNShs9M",
+      authDomain: "registration-app-e4aa2.firebaseapp.com",
+      databaseURL: "https://registration-app-e4aa2-default-rtdb.europe-west1.firebasedatabase.app",
+      projectId: "registration-app-e4aa2",
+      storageBucket: "registration-app-e4aa2.firebasestorage.app",
+      messagingSenderId: "266681980056",
+      appId: "1:266681980056:web:b827638b2cdded5dc8aced"
+    };
+    firebase.initializeApp(firebaseConfig);
+    const db = firebase.database();
+
+    const dobField = document.getElementById('dob');
+    const ageField = document.getElementById('age');
+    const qrCanvas = document.getElementById('qrcode');
+    const qr = new QRious({ element: qrCanvas, size: 200 });
+
+    // 🔹 Age Calculation
+    dobField.addEventListener('change', function() {
+      const [year, month, day] = dobField.value.split('-').map(Number);
+      if (!year) { ageField.value = ''; return; }
+      const dob = new Date(year, month - 1, day);
+      const today = new Date();
+      let age = today.getFullYear() - dob.getFullYear();
+      const m = today.getMonth() - dob.getMonth();
+      if (m < 0 || (m === 0 && today.getDate() < dob.getDate())) age--;
+      ageField.value = age < 1 ? 0 : age;
+    });
+
+    // 🔹 Add Family Member
+    function addMember() {
+      const memberDiv = document.createElement("div");
+      memberDiv.innerHTML = `
+        <input type="text" placeholder="Name" class="mName" required>
+        <input type="date" class="mDob" required>
+        <select class="mRelation">
+          <option value="Spouse">Spouse</option>
+          <option value="Child">Child</option>
+          <option value="Parent">Parent</option>
+          <option value="Brother">Brother</option>
+          <option value="Sister">Sister</option>
+          <option value="Other">Other</option>
+        </select>
+        <button type="button" onclick="this.parentElement.remove()">❌</button>
+      `;
+      document.getElementById('memberList').appendChild(memberDiv);
+    }
+
+    // 🔹 Submit Form
+    document.getElementById('regForm').addEventListener('submit', function(e) {
+      e.preventDefault();
+      const name = document.getElementById('name').value;
+      const lastname = document.getElementById('lastname').value;
+      const phone = document.getElementById('phone').value;
+      const dob = dobField.value;
+      const age = ageField.value;
+      const email = document.getElementById('email').value;
+      const clientId = 'client_' + Date.now();
+
+      // Collect family members
+      const members = [];
+      document.querySelectorAll('#memberList div').forEach(div => {
+        members.push({
+          name: div.querySelector('.mName').value,
+          dob: div.querySelector('.mDob').value,
+          relation: div.querySelector('.mRelation').value
+        });
+      });
+
+      // Save to Firebase
+      db.ref('clients/' + clientId).set({
+        name, lastname, phone, email, dob, age,
+        family: members,
+        registeredAt: Date.now(),
+        checkedIn: false
+      });
+
+      // 🔹 Generate FULL Firebase URL for QR
+      const qrValue = `https://registration-app-e4aa2-default-rtdb.europe-west1.firebasedatabase.app/clients/${clientId}`;
+      qr.value = qrValue;
+
+      // Send Email
+      const qrImage = qrCanvas.toDataURL();
+      emailjs.send("service_7j0vadr", "template_umyqa2c", {
+        to_name: name,
+        to_email: email,
+        qr_image: qrImage,
+        registration_id: clientId
+      }).then(() => {
+        alert('✅ Registration successful! QR Code sent.');
+        this.reset();
+        ageField.value = '';
+        qr.value = '';
+        document.getElementById('memberList').innerHTML = '';
+      }).catch(err => alert('❌ Email error: ' + err));
+    });
+
+    // 🔹 Language Switch
+    const translations = {
+      en: { title: "Kassel JK Registration", lblName: "First Name:", lblLastName: "Last Name:", lblPhone: "Phone:", lblEmail: "Email:", lblDob: "Date of Birth:", lblAge: "Age:", btnRegister: "Register", lblFamily: "Add Family Members", lblQR: "Your QR Code:" },
+      de: { title: "Kassel JK Registrierung", lblName: "Vorname:", lblLastName: "Nachname:", lblPhone: "Telefon:", lblEmail: "E-Mail:", lblDob: "Geburtsdatum:", lblAge: "Alter:", btnRegister: "Registrieren", lblFamily: "Familienmitglieder hinzufügen", lblQR: "Ihr QR Code:" },
+      fa: { title: "Kassel JK ثبت نام", lblName: "نام:", lblLastName: "تخلص:", lblPhone: "شماره موبایل:", lblEmail: "ایمیل:", lblDob: "تاریخ تولد:", lblAge: "سن:", btnRegister: "ثبت نام", lblFamily: "افزودن اعضای خانواده", lblQR: "QR Code شما:" }
+    };
+
+    document.getElementById('lang').addEventListener('change', function() {
+      const lang = this.value;
+      document.getElementById('title').textContent = translations[lang].title;
+      document.getElementById('lblName').textContent = translations[lang].lblName;
+      document.getElementById('lblLastName').textContent = translations[lang].lblLastName;
+      document.getElementById('lblPhone').textContent = translations[lang].lblPhone;
+      document.getElementById('lblEmail').textContent = translations[lang].lblEmail;
+      document.getElementById('lblDob').textContent = translations[lang].lblDob;
+      document.getElementById('lblAge').textContent = translations[lang].lblAge;
+      document.getElementById('btnRegister').textContent = translations[lang].btnRegister;
+      document.getElementById('lblFamily').textContent = translations[lang].lblFamily;
+      document.getElementById('lblQR').textContent = translations[lang].lblQR;
+    });
+  </script>
+</body>
+</html>
